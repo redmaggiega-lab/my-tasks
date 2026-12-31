@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Tasks</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#7c3aed">
+<style>
+  body { font-family: sans-serif; background: #f3e8ff; text-align: center; color: #2e1065; }
+  .card { background: white; max-width: 380px; margin: 20px auto; padding: 20px; border-radius: 20px; }
+  .task { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #eee; }
+  .name { flex: 1; text-align: left; }
+  button { padding: 10px 14px; border: none; border-radius: 12px; background: #7c3aed; color: white; font-size: 14px; cursor: pointer; }
+  button:disabled { opacity: 0.4; }
+  .option { background: #ede9fe; color: #5b21b6; margin: 4px; }
+  .picked { background: #7c3aed; color: white; }
+  .remove { background: none; color: #6b7280; }
+  input, select { padding: 10px; border: 1px solid #a78bfa; border-radius: 12px; font-size: 14px; margin: 4px; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>My Tasks</h1>
+  <p>Points: <b id="points">0</b></p>
+  <p id="message">Pick one task and start small!</p>
+  <div id="myTasks"></div>
+</div>
+
+<div class="card">
+  <h2>Pick your tasks</h2>
+  <p>Tap all the ones you want. Tap again to take one off.</p>
+  <div id="options"></div>
+  <h3>Make your own</h3>
+  <input id="newName" placeholder="Task name" aria-label="Task name" maxlength="40">
+  <select id="newPoints" aria-label="Task size">
+    <option value="5">Small: 5 points</option>
+    <option value="10">Medium: 10 points</option>
+    <option value="20">Big: 20 points</option>
+  </select>
+  <button id="addOwn">Add</button>
+</div>
+
+<div class="card">
+  <h2>Reminders</h2>
+  <select id="remind" aria-label="How often to remind me">
+    <option value="0">Off</option>
+    <option value="1">Every 1 minute (for testing)</option>
+    <option value="30">Every 30 minutes</option>
+    <option value="60">Every hour</option>
+    <option value="120">Every 2 hours</option>
+  </select>
+  <p><button id="notify">Turn on notifications</button></p>
+  <p id="notifyMessage">For now, reminders work while the app is open.</p>
+</div>
+
+<script>
+  // CHANGE ME: add or edit tasks here. The number is the points.
+  const choices = {
+    "Faith": [["Read Bible", 10], ["Say prayers", 5]],
+    "Home": [["Make bed", 5], ["Clean closet", 20], ["Clean drawers", 15], ["Do laundry", 20], ["Pick up 5 things", 5]],
+    "Self-care": [["Brush teeth", 5], ["Morning skincare", 5], ["Night skincare", 5], ["Shower", 5]],
+    "School": [["Do homework", 20], ["Study", 20], ["Pack backpack", 5]],
+    "Goals": [["Read a book", 10], ["Journal", 10], ["Practice a hobby", 15], ["Go for a walk", 10]]
+  };
+
+  // Load what was saved last time
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("myTasksApp")) || {}; } catch (e) {}
+  let points = saved.points || 0;
+  let myTasks = saved.myTasks || [];
+
+  let done = saved.done || {}; // the last day each task was finished
+  let remindEvery = saved.remindEvery || 0; // minutes, 0 means off
+  let lastNudge = Date.now();
+
+  let current = null; // the task being timed
+  let startTime;
+
+  const el = function (id) { return document.getElementById(id); };
+
+  function save() {
+    try { localStorage.setItem("myTasksApp", JSON.stringify({ points: points, myTasks: myTasks, done: done, remindEvery: remindEvery })); } catch (e) {}
+  }
+
+  function isDone(task) {
+    return done[task.name] === new Date().toDateString();
+  }
+
+  function timeSpent() {
+    const total = Math.floor((Date.now() - startTime) / 1000);
+    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+  }
+
+  function makeButton(text, className, action) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.className = className;
+    b.onclick = action;
+    return b;
+  }
+
+  function addTask(name, worth) {
+    if (myTasks.some(function (t) { return t.name === name; })) return;
+    myTasks.push({ name: name, worth: worth });
+    save();
+    draw();
+  }
+
+  function startTask(task) {
+    current = task;
+    startTime = Date.now();
+    el("message").textContent = "You started! That's the hardest part.";
+    draw();
+  }
+
+  function finishTask(task) {
+    points = points + task.worth;
+    done[task.name] = new Date().toDateString();
+    el("message").textContent = task.name + " done in " + timeSpent() + "! +" + task.worth + " points";
+    current = null;
+    lastNudge = Date.now();
+    save();
+    draw();
+  }
+
+  function removeTask(task) {
+    myTasks = myTasks.filter(function (t) { return t !== task; });
+    save();
+    draw();
+  }
+
+  function draw() {
+    el("points").textContent = points;
+
+    // Your list
+    el("myTasks").innerHTML = "";
+    myTasks.forEach(function (task) {
+      const row = document.createElement("div");
+      row.className = "task";
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = task.name + " (" + task.worth + ")";
+      row.append(name);
+
+      if (task === current) {
+        const clock = document.createElement("b");
+        clock.id = "clock";
+        clock.textContent = timeSpent();
+        row.append(clock, makeButton("I'm done", "", function () { finishTask(task); }));
+      } else {
+        const doneToday = isDone(task);
+        const start = makeButton(doneToday ? "Done today ✓" : "I'm starting", "", function () { startTask(task); });
+        start.disabled = doneToday || current !== null;
+        const x = makeButton("✕", "remove", function () { removeTask(task); });
+        x.setAttribute("aria-label", "Remove " + task.name);
+        row.append(start, x);
+      }
+      el("myTasks").append(row);
+    });
+
+    // Tasks you can pick
+    el("options").innerHTML = "";
+    for (const group in choices) {
+      const title = document.createElement("h3");
+      title.textContent = group;
+      el("options").append(title);
+      choices[group].forEach(function (c) {
+        const mine = myTasks.find(function (t) { return t.name === c[0]; });
+        const b = makeButton((mine ? "✓ " : "+ ") + c[0], mine ? "option picked" : "option", function () {
+          if (mine) removeTask(mine); else addTask(c[0], c[1]);
+        });
+        b.setAttribute("aria-pressed", Boolean(mine));
+        b.disabled = Boolean(mine) && mine === current;
+        el("options").append(b);
+      });
+    }
+  }
+
+  el("addOwn").onclick = function () {
+    const name = el("newName").value.trim();
+    if (name === "") return;
+    addTask(name, Number(el("newPoints").value));
+    el("newName").value = "";
+  };
+
+  // Reminders
+  el("remind").value = remindEvery;
+  el("remind").onchange = function () {
+    remindEvery = Number(el("remind").value);
+    lastNudge = Date.now();
+    save();
+  };
+
+  // The helper file (sw.js) is what shows notifications on phones
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+
+  function showNotification(text) {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) return;
+    if (Notification.permission !== "granted") return;
+    navigator.serviceWorker.ready.then(function (helper) {
+      helper.showNotification("My Tasks", { body: text, icon: "icon.png" });
+    }).catch(function () {});
+  }
+
+  el("notify").onclick = async function () {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      el("notifyMessage").textContent = "On iPhone, add this app to your Home Screen first, then open it from there.";
+      return;
+    }
+    const answer = await Notification.requestPermission();
+    if (answer === "granted") {
+      el("notifyMessage").textContent = "Notifications are on! Sending a test now.";
+      showNotification("It works! You'll get reminders while the app is open.");
+    } else {
+      el("notifyMessage").textContent = "Notifications are off. You can turn them on in your phone's Settings.";
+    }
+  };
+
+  function nudge() {
+    const next = myTasks.find(function (t) { return !isDone(t); });
+    if (!next) return;
+    const text = "Time for one thing: " + next.name + ". Just start small!";
+    el("message").textContent = "🔔 " + text;
+    showNotification(text);
+  }
+
+  setInterval(function () {
+    if (current) {
+      el("clock").textContent = timeSpent();
+    } else if (remindEvery > 0 && Date.now() - lastNudge >= remindEvery * 60000) {
+      lastNudge = Date.now();
+      nudge();
+    }
+  }, 1000);
+
+  draw();
+</script>
+</body>
+</html>
